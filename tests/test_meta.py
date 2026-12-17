@@ -34,10 +34,13 @@ async def test_healthz_checks_postgres(client: AsyncClient) -> None:
     assert response.json() == {"status": "ok", "database": "ok"}
 
 
-async def test_healthz_reports_unreachable_database() -> None:
+async def test_healthz_reports_unreachable_database(capsys: pytest.CaptureFixture[str]) -> None:
     settings = load_settings(
         {
-            "DATABASE_URL": "postgresql://bookmarks:bookmarks@127.0.0.1:1/bookmarks",
+            "DATABASE_URL": (
+                "postgresql://appuser:planetscale-secret-xyz@127.0.0.1:1/postgres"
+                "?sslmode=verify-full&channel_binding=require"
+            ),
             "JWT_SECRET": "test-jwt-secret-that-is-at-least-32-characters",
         }
     )
@@ -49,7 +52,14 @@ async def test_healthz_reports_unreachable_database() -> None:
     assert response.status_code == 503
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["title"] == "Service unavailable"
-    assert "password" not in response.text.lower()
+    assert "planetscale-secret-xyz" not in response.text
+    captured = capsys.readouterr().out
+    assert "planetscale-secret-xyz" not in captured
+    records = [json.loads(line) for line in captured.splitlines() if line.startswith("{")]
+    health = [record for record in records if record.get("event") == "database_unreachable"]
+    assert health
+    assert health[-1]["error_type"]
+    assert "root certificate" not in health[-1]["error"]
 
 
 async def test_docs_openapi_and_redoc(client: AsyncClient) -> None:

@@ -1,3 +1,5 @@
+import ssl
+
 import pytest
 
 from app.config import Settings, load_settings
@@ -73,7 +75,7 @@ def test_normalizes_postgres_url_and_disables_statement_cache() -> None:
     assert "sslmode" not in url
     assert args["statement_cache_size"] == 0
     assert args["prepared_statement_cache_size"] == 0
-    assert args["ssl"] == "verify-full"
+    assert isinstance(args["ssl"], ssl.SSLContext)
 
 
 def test_normalizes_postgres_scheme_and_existing_asyncpg_url() -> None:

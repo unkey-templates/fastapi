@@ -3,11 +3,10 @@ from logging.config import fileConfig
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 from app.config import load_settings
-from app.database import Base, normalize_database_url
+from app.database import Base, create_db_engine, normalize_database_url
 from app.models import Bookmark, Collection, Note, Tag, User
 
 config = context.config
@@ -37,8 +36,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    url, connect_args = normalize_database_url(load_settings().migration_url)
-    engine = create_async_engine(url, poolclass=pool.NullPool, connect_args=connect_args)
+    engine = create_db_engine(load_settings().migration_url, poolclass=pool.NullPool)
     async with engine.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await engine.dispose()

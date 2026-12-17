@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
+import structlog
 from fastapi import FastAPI, Request
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy import text
@@ -12,7 +13,7 @@ from app.config import Settings, load_settings
 from app.constants import API_TITLE, API_VERSION
 from app.database import create_db_engine
 from app.errors import AppError, install_exception_handlers
-from app.logging import RequestLoggingMiddleware, configure_logging
+from app.logging import RequestLoggingMiddleware, configure_logging, sanitize_log_message
 from app.schemas import HealthResponse, RootResponse
 
 _PROBLEM_CODES = {
@@ -87,6 +88,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with request.app.state.engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))
         except Exception as exc:
+            structlog.get_logger("app.health").error(
+                "database_unreachable",
+                error_type=type(exc).__name__,
+                error=sanitize_log_message(str(exc)),
+            )
             raise AppError(
                 503,
                 "Service unavailable",

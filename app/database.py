@@ -1,3 +1,4 @@
+import ssl
 from collections.abc import Mapping
 from typing import Any
 
@@ -23,24 +24,8 @@ _ASYNC_DRIVERS = {
     "postgresql+asyncpg": "postgresql+asyncpg",
 }
 
-# libpq query keys asyncpg.connect() does not accept as keywords.
-_LIBPQ_ONLY_QUERY_KEYS = {
-    "channel_binding",
-    "gssencmode",
-    "options",
-    "passfile",
-    "service",
-    "servicefile",
-    "sslcert",
-    "sslcrl",
-    "sslkey",
-    "sslnegotiation",
-    "sslpassword",
-    "sslrootcert",
-    "ssl_max_protocol_version",
-    "ssl_min_protocol_version",
-    "target_session_attrs",
-}
+_SSL_DISABLE = {"disable", "allow", "false", "0"}
+_SSL_NO_VERIFY = {"require", "prefer"}
 
 
 class Base(DeclarativeBase):
@@ -48,30 +33,25 @@ class Base(DeclarativeBase):
 
 
 def normalize_database_url(url: str) -> tuple[str, dict[str, Any]]:
-    """Return an asyncpg URL and connect args that work behind PgBouncer.
+    """Return an asyncpg URL and connect args that work with PlanetScale.
 
-    `postgresql://` and `postgresql+asyncpg://` both become the async driver.
-    `statement_cache_size=0` turns off asyncpg's prepared-statement cache, which
-    PgBouncer in transaction mode (PlanetScale's pooled port) cannot serve.
-    SQLAlchemy's own cache is `prepared_statement_cache_size` and is cleared too.
-    `sslmode` is translated to asyncpg's `ssl` argument.
+    `postgres://` and `postgresql://` become `postgresql+asyncpg://`. Libpq query
+    parameters are removed from the URL. `asyncpg.connect()` rejects keys such
+    as `sslmode` and `channel_binding`, and a `sslmode=verify-full` string makes
+    asyncpg look for `~/.postgresql/root.crt` and fail before it opens a socket.
+    `sslmode` is translated to `connect_args["ssl"]` instead. The statement
+    cache is off so PgBouncer on port 6432 can serve the connection.
     """
     parsed = make_url(url)
     driver = _ASYNC_DRIVERS.get(parsed.drivername)
     if driver is None:
         raise ValueError(f"Unsupported database URL scheme: {parsed.drivername}")
 
-    query: dict[str, str] = {
-        key: value if isinstance(value, str) else value[-1] for key, value in parsed.query.items()
-    }
-    sslmode = query.pop("sslmode", None)
-    ssl = query.pop("ssl", None)
-    query.pop("statement_cache_size", None)
-    query.pop("prepared_statement_cache_size", None)
-    for key in _LIBPQ_ONLY_QUERY_KEYS:
-        query.pop(key, None)
-
-    rendered = parsed.set(drivername=driver, query=query).render_as_string(hide_password=False)
+    query = _query_map(parsed.query)
+    sslmode = query.get("sslmode") or query.get("ssl")
+    # Drop every libpq query parameter. Unknown keys become unexpected kwargs
+    # on asyncpg.connect() and the connection never leaves the process.
+    rendered = parsed.set(drivername=driver, query={}).render_as_string(hide_password=False)
     connect_args: dict[str, Any] = {
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
@@ -79,10 +59,38 @@ def normalize_database_url(url: str) -> tuple[str, dict[str, Any]]:
         "server_settings": {"application_name": "bookmarks-api"},
     }
     if sslmode:
-        connect_args["ssl"] = sslmode
-    elif ssl:
-        connect_args["ssl"] = ssl
+        connect_args["ssl"] = _ssl_from_mode(sslmode)
     return rendered, connect_args
+
+
+def _query_map(query: Mapping[str, str | tuple[str, ...]]) -> dict[str, str]:
+    mapped: dict[str, str] = {}
+    for key, value in query.items():
+        mapped[key] = value if isinstance(value, str) else value[-1]
+    return mapped
+
+
+def _ssl_from_mode(mode: str) -> ssl.SSLContext | bool:
+    normalized = mode.strip().lower().replace("_", "-")
+    if normalized in _SSL_DISABLE:
+        return False
+    if normalized in _SSL_NO_VERIFY:
+        return _unverified_tls_context()
+    if normalized == "verify-ca":
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        return context
+    if normalized == "verify-full":
+        return ssl.create_default_context()
+    raise ValueError(f"Unsupported sslmode {mode!r}")
+
+
+def _unverified_tls_context() -> ssl.SSLContext:
+    """Encrypt without verifying the peer certificate (`sslmode=require`)."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
 
 
 def create_db_engine(url: str, *, poolclass: type[Pool] | None = None) -> AsyncEngine:

@@ -1,4 +1,6 @@
 import logging
+import os
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -7,6 +9,9 @@ import structlog
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="")
+
+# userinfo in a URL, including the password, must never reach the logs.
+_URL_USERINFO = re.compile(r"([a-z][a-z0-9+.-]*://)[^\s/@]+(?::[^\s@]*)?@", re.IGNORECASE)
 
 _REQUEST_ID_HEADER = b"x-request-id"
 _SAFE_REQUEST_ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
@@ -26,6 +31,16 @@ def configure_logging(level: str) -> None:
         logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=False,
     )
+
+
+def sanitize_log_message(message: str) -> str:
+    """Remove database URLs and passwords from a log line."""
+    redacted = _URL_USERINFO.sub(r"\1***@", message)
+    for key in ("DATABASE_URL", "DATABASE_UNPOOLED_URL"):
+        secret = os.environ.get(key)
+        if secret:
+            redacted = redacted.replace(secret, "***")
+    return redacted
 
 
 def current_request_id() -> str:
