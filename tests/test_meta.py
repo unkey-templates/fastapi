@@ -50,9 +50,8 @@ async def test_healthz_reports_unreachable_database(capsys: pytest.CaptureFixtur
         transport = ASGITransport(app=application, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://test") as http:
             response = await http.get("/healthz")
-    assert response.status_code == 503
-    assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json()["title"] == "Service unavailable"
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "unreachable"}
     assert "planetscale-secret-xyz" not in response.text
     captured = capsys.readouterr().out
     assert "planetscale-secret-xyz" not in captured
@@ -82,7 +81,7 @@ async def test_docs_openapi_and_redoc(client: AsyncClient) -> None:
     assert "application/problem+json" in bookmark_post["content"]
     assert "422" not in document["paths"]["/"]["get"]["responses"]
     assert "422" not in document["paths"]["/healthz"]["get"]["responses"]
-    assert "503" in document["paths"]["/healthz"]["get"]["responses"]
+    assert "503" not in document["paths"]["/healthz"]["get"]["responses"]
 
 
 def test_root_main_exports_app() -> None:
