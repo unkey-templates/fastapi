@@ -34,7 +34,7 @@ ignore = ["S104"]  # Binding to 0.0.0.0 is intentional: the Unkey gateway must r
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["app", "tests"]
+files = ["main.py", "app", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

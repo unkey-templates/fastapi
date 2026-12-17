@@ -7,16 +7,14 @@ This is a small FastAPI app with full type hints, served by Uvicorn. Unkey runs 
 - `GET /` returns a response rendered by the server
 - `GET /healthz` returns `{"status":"ok"}` with a 200, for Unkey's health check
 - Listens on `0.0.0.0` and the port in `PORT`. Unkey sets `PORT` to 8080 by default
-- Dockerfile at the root, so the image you test locally is the image Unkey runs
-- CI on every push: lint, typecheck, tests, Docker build, and a container smoke test
+- Unkey detects Python and builds the image automatically with Railpack
+- CI on every push: lint, typecheck, tests, a Railpack build, and a smoke test of `/` and `/healthz`
 
 ## Deploy to Unkey
 
 You need an Unkey workspace with a Compute plan.
 
-[Fork this repository](https://github.com/unkey-templates/fastapi/fork), then in the [Unkey dashboard](https://app.unkey.com) open **Projects** > **Create project** > **GitHub repository**, pick your fork, set **Dockerfile** to `Dockerfile`, and choose **Deploy**.
-
-That's it. When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
+[Fork this repository](https://github.com/unkey-templates/fastapi/fork). In the [Unkey dashboard](https://app.unkey.com), create a project and connect this repository to an app. Unkey detects Python from `pyproject.toml` and `uv.lock` and builds automatically. Set the production and preview health checks to `GET /healthz`, then deploy.
 
 Prefer the terminal? The same thing with [Unkey CLI](https://www.unkey.com/docs/platform/cli/install) 2.1.1:
 
@@ -27,31 +25,32 @@ unkey login
 # Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
 unkey github install
 
-unkey projects create --name="FastAPI" --slug=fastapi
-unkey apps create --project=fastapi --name=Web --slug=web \
-  --git='{"repository":"<your-github-user>/fastapi","defaultBranch":"main"}'
+unkey apps create --project <project> --name web --slug web \
+  --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
-for env in production preview; do
-  unkey environments settings update --project=fastapi --app=web --environment=$env \
-    --dockerfile=Dockerfile --healthcheck='{"method":"GET","path":"/healthz"}'
-done
+unkey environments settings update --project <project> --app web --environment production \
+  --healthcheck='{"method":"GET","path":"/healthz"}'
+unkey environments settings update --project <project> --app web --environment preview \
+  --healthcheck='{"method":"GET","path":"/healthz"}'
 
-unkey deployments create --project=fastapi --app=web --environment=production
+unkey deployments create --project <project> --app web --environment production
 ```
+
+That's it. When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
 
 ## Run it locally
 
-Needs Python 3.14 and [uv](https://docs.astral.sh/uv/).
+Needs Python 3.14 and [uv](https://docs.astral.sh/uv/). `.python-version` pins `3.14.10`, which is the interpreter Railpack installs.
 
 ```bash
 uv sync
-uv run uvicorn app.main:app --reload --port 8080
+PORT=8080 .venv/bin/uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}"
 ```
 
-Then, in another terminal:
+That is the start command Railpack detects. Then, in another terminal:
 
 ```bash
-curl -s http://localhost:8080/healthz
+curl -s http://127.0.0.1:8080/healthz
 ```
 
 ```text
@@ -59,7 +58,7 @@ curl -s http://localhost:8080/healthz
 ```
 
 ```bash
-curl -s http://localhost:8080/
+curl -s http://127.0.0.1:8080/
 ```
 
 ```text
@@ -73,13 +72,14 @@ uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run mypy                  # strict type check
 uv run pytest                # tests with FastAPI's TestClient
+./scripts/smoke.sh           # PORT=8080, then GET / and GET /healthz
 ```
 
 ## Environment variables
 
 | Variable | What it does | Default |
 | --- | --- | --- |
-| `PORT` | Port the server listens on. Unkey sets it. | `8080` in the container |
+| `PORT` | Port the server listens on. Unkey sets it. | `8080` on Unkey. The detected start command uses `8000` when `PORT` is unset |
 | `UNKEY_REGION` | Region the instance runs in. Set by Unkey, shown on `/`. | `local` |
 | `UNKEY_DEPLOYMENT_ID` | ID of the running deployment. Set by Unkey. | unset |
 
@@ -89,20 +89,29 @@ Add your own variables per environment in the dashboard under **App settings** >
 
 ```text
 .
+├── main.py          # root entry Railpack loads as main:app
 ├── app/
 │   ├── config.py    # load_settings(): PORT, UNKEY_REGION, UNKEY_DEPLOYMENT_ID, validated
 │   └── main.py      # create_app(): /, /healthz, /items
 ├── tests/           # pytest
-├── scripts/smoke.sh # builds the image, runs it, checks / and /healthz
-├── Dockerfile       # uv sync --frozen, slim Python image, runs as a non-root user
+├── scripts/smoke.sh # starts the Railpack command and checks / and /healthz
 ├── pyproject.toml   # pinned dependencies, ruff, mypy and pytest config
 ├── uv.lock
+├── .python-version  # 3.14.10, read by Railpack
 └── .github/workflows/ci.yml
 ```
 
 ## How it works
 
-The Dockerfile installs dependencies from `uv.lock` with `uv sync --frozen --no-dev`, copies the virtualenv into a slim Python 3.14 image, and starts Uvicorn with `exec`, so Uvicorn is PID 1 and gets `SIGTERM` directly. `--host 0.0.0.0` lets the gateway reach the container and `--proxy-headers` keeps `request.url` and the client IP correct behind it.
+Unkey builds this repository with [Railpack](https://railpack.com/languages/python/). Railpack treats the project as Python because `pyproject.toml` exists, installs locked production dependencies with uv because `uv.lock` exists, and selects the interpreter from `.python-version`.
+
+The start command is the FastAPI rule on that page. Railpack checks the repository root for `main.py`, then `app.py`, `start.py`, `bot.py`, `hello.py`, and `server.py`. This repo has `main.py`, and `fastapi` plus `uvicorn` are production dependencies, so the start command is:
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}
+```
+
+`main.py` re-exports the `app` object from `app.main`. Unkey sets `PORT` to 8080, so the process listens on `0.0.0.0:8080`.
 
 ## For coding agents
 
@@ -115,7 +124,7 @@ uv sync --frozen
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
 ```
 
-**Check the container the way Unkey runs it.** Needs Docker. Prints `OK   / 200` and `OK   /healthz 200`, or exits non-zero with the container logs.
+**Check the process the way Unkey runs it.** `./scripts/smoke.sh` runs `uv sync --frozen`, starts `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}` with `PORT=8080`, and prints `OK   / 200` and `OK   /healthz 200`. When `railpack` is on PATH it also requires `railpack info` to report that same start command.
 
 ```bash
 ./scripts/smoke.sh
@@ -134,16 +143,15 @@ Then:
 # Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
 unkey github install
 
-unkey projects create --name="FastAPI" --slug=fastapi
-unkey apps create --project=fastapi --name=Web --slug=web \
-  --git='{"repository":"<your-github-user>/fastapi","defaultBranch":"main"}'
+unkey apps create --project <project> --name web --slug web \
+  --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
-for env in production preview; do
-  unkey environments settings update --project=fastapi --app=web --environment=$env \
-    --dockerfile=Dockerfile --healthcheck='{"method":"GET","path":"/healthz"}'
-done
+unkey environments settings update --project <project> --app web --environment production \
+  --healthcheck='{"method":"GET","path":"/healthz"}'
+unkey environments settings update --project <project> --app web --environment preview \
+  --healthcheck='{"method":"GET","path":"/healthz"}'
 
-unkey deployments create --project=fastapi --app=web --environment=production
+unkey deployments create --project <project> --app web --environment production
 ```
 
 `deployments create` returns a deployment ID straight away. Poll it until `status` is `ready` (or `failed`, `cancelled`, `stopped`, `superseded`, `skipped`):
@@ -159,13 +167,14 @@ unkey healthcheck https://<your-domain>.unkey.app/
 unkey healthcheck https://<your-domain>.unkey.app/healthz
 ```
 
-**Rules for changes.** Keep `GET /healthz` cheap and returning 200. Keep listening on `0.0.0.0` and `PORT`. Keep the Dockerfile at the repository root. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` cheap and returning 200. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Run the check commands above before you open a pull request.
 
 ## Learn more
 
 - [Unkey compute docs](https://www.unkey.com/docs/compute)
 - [Health checks](https://www.unkey.com/docs/compute/configure/health-checks)
 - [Environment variables](https://www.unkey.com/docs/compute/configure/environment-variables)
+- [Railpack Python](https://railpack.com/languages/python/)
 - [Unkey for agents](https://unkey.com/agents)
 
 ## License

@@ -1,25 +1,74 @@
 #!/usr/bin/env bash
-# Builds the Docker image, runs it the way Unkey does (PORT=8080), and checks / and /healthz return 200.
-# Usage: ./scripts/smoke.sh [image-tag]
+# Installs the locked environment, proves Railpack's FastAPI start command when
+# the CLI is on PATH, then starts that command with PORT=8080 and checks / and /healthz.
 set -euo pipefail
 
-IMAGE="${1:-template-smoke:local}"
-HOST_PORT="${HOST_PORT:-18080}"
+cd "$(dirname "$0")/.."
 
-docker build -t "$IMAGE" .
-CID="$(docker run -d -e PORT=8080 -p "${HOST_PORT}:8080" "$IMAGE")"
-trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+START_COMMAND='uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}'
+PORT="${PORT:-8080}"
+export PORT
+
+uv sync --frozen
+
+if command -v railpack >/dev/null 2>&1; then
+  info_file="$(mktemp)"
+  railpack info --format json . >"$info_file"
+  INFO_FILE="$info_file" START_COMMAND="$START_COMMAND" .venv/bin/python - <<'PY'
+import json
+import os
+from pathlib import Path
+
+expected = os.environ["START_COMMAND"]
+payload = json.loads(Path(os.environ["INFO_FILE"]).read_text())
+
+
+def find_start(value: object) -> str | None:
+    if isinstance(value, dict):
+        for key in ("startCommand", "startCmd", "start_command"):
+            found = value.get(key)
+            if isinstance(found, str) and found.strip():
+                return found
+        for child in value.values():
+            found = find_start(child)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = find_start(child)
+            if found:
+                return found
+    return None
+
+
+actual = find_start(payload)
+if actual != expected:
+    raise SystemExit(
+        f"Railpack start command was {actual!r}, expected {expected!r}"
+    )
+print(f"Railpack start command: {actual}")
+PY
+  rm -f "$info_file"
+else
+  echo "railpack is not installed; starting the documented FastAPI command without a plan check"
+fi
+
+.venv/bin/uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}" &
+pid=$!
+trap 'kill "$pid" >/dev/null 2>&1 || true; wait "$pid" >/dev/null 2>&1 || true' EXIT
 
 for path in / /healthz; do
   ok=""
   for _ in $(seq 1 30); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${HOST_PORT}${path}" || true)"
-    if [ "$code" = "200" ]; then ok=1; break; fi
-    sleep 1
+    code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}${path}" || true)"
+    if [ "$code" = "200" ]; then
+      ok=1
+      break
+    fi
+    sleep 0.2
   done
   if [ -z "$ok" ]; then
     echo "FAIL ${path} (last status: ${code:-none})"
-    docker logs "$CID" || true
     exit 1
   fi
   echo "OK   ${path} 200"

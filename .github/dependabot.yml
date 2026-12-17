@@ -1,4 +1,4 @@
-# Weekly dependency, framework, base image and Unkey CLI bumps are done by the
+# Weekly dependency, framework, and Unkey CLI bumps are done by the
 # template maintenance routine (see README). Dependabot only watches GitHub Actions.
 version: 2
 updates:

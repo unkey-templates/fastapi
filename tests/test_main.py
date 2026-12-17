@@ -30,6 +30,13 @@ def test_create_item_validates_input() -> None:
     assert bad.status_code == 422
 
 
+def test_root_main_exports_app() -> None:
+    import main
+    from app.main import app as package_app
+
+    assert main.app is package_app
+
+
 def test_openapi_schema_is_served() -> None:
     res = client.get("/openapi.json")
     assert res.status_code == 200
