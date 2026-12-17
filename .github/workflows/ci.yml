@@ -36,6 +36,7 @@ jobs:
           version: "0.13.8"
       - name: Install Railpack
         run: |
+          mkdir -p "$HOME/.local/bin"
           curl -sSL https://railpack.com/install.sh | RAILPACK_VERSION=0.46.1 sh -s -- --bin-dir "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Start BuildKit
