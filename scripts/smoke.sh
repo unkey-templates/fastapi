@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the locked environment, proves Railpack's FastAPI start command when
-# the CLI is on PATH, then starts that command with PORT=8080 and checks / and /healthz.
+# the CLI is on PATH, then starts that command with PORT=8080 and checks
+# /, /healthz, /docs, and /openapi.json. /healthz needs Postgres.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -53,11 +54,15 @@ else
   echo "railpack is not installed; starting the documented FastAPI command without a plan check"
 fi
 
+export DATABASE_URL="${DATABASE_URL:-postgresql://bookmarks:bookmarks@127.0.0.1:5432/bookmarks}"
+export DATABASE_UNPOOLED_URL="${DATABASE_UNPOOLED_URL:-$DATABASE_URL}"
+export JWT_SECRET="${JWT_SECRET:-local-smoke-secret-that-is-at-least-32-characters}"
+
 .venv/bin/uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}" &
 pid=$!
 trap 'kill "$pid" >/dev/null 2>&1 || true; wait "$pid" >/dev/null 2>&1 || true' EXIT
 
-for path in / /healthz; do
+for path in / /healthz /docs /openapi.json; do
   ok=""
   for _ in $(seq 1 30); do
     code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}${path}" || true)"

@@ -1,11 +1,18 @@
 [project]
-name = "unkey-template-fastapi"
+name = "bookmarks-api"
 version = "1.0.0"
-description = "FastAPI on Uvicorn, ready to deploy on Unkey."
+description = "Bookmarks and collections REST API."
 license = "MIT"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "alembic==1.20.1",
+    "asyncpg==0.32.0",
+    "email-validator==2.4.0",
     "fastapi==0.168.1",
+    "pwdlib[argon2]==0.4.2",
+    "pyjwt==2.15.1",
+    "sqlalchemy[asyncio]==2.1.10",
+    "structlog==26.1.0",
     "uvicorn[standard]==0.58.0",
 ]
 
@@ -14,6 +21,7 @@ dev = [
     "httpx2==2.18.1",
     "mypy==2.5.0",
     "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
     "ruff==0.17.7",
 ]
 
@@ -26,10 +34,14 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ANN", "S", "PT", "N"]
-ignore = ["S104"]  # Binding to 0.0.0.0 is intentional: the Unkey gateway must reach the container.
+ignore = [
+    "S104", # Binding to 0.0.0.0 is intentional: the Unkey gateway must reach the container.
+    "B008", # FastAPI uses Depends() in argument defaults.
+]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "ANN"]
+"tests/**" = ["S101", "ANN", "S105", "S106", "S107", "E402"]
+"app/seed.py" = ["S105", "S106"]
 
 [tool.mypy]
 python_version = "3.14"
@@ -39,3 +51,5 @@ files = ["main.py", "app", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

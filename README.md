@@ -1,130 +1,189 @@
-# FastAPI on Unkey
+# Bookmarks & Collections API
 
-A FastAPI app on Uvicorn that runs as a long-lived server on Unkey.
+![Bookmarks and Collections API in Swagger UI](docs/screenshot.png)
 
-This is a small FastAPI app with full type hints, served by Uvicorn. Unkey runs it in a container behind a gateway on an `unkey.app` domain, keeps it warm between requests, and ships a new version on every push to GitHub. FastAPI serves its OpenAPI schema at `/openapi.json`, which you can point Unkey's gateway at for request validation. Use it as the base for a Python API, an ML inference service, or a backend for your frontend.
+**Live demo:** [https://fastapi-web-grok-bot.unkey.app](https://fastapi-web-grok-bot.unkey.app) ([interactive docs](https://fastapi-web-grok-bot.unkey.app/docs))
 
-- `GET /` returns a response rendered by the server
-- `GET /healthz` returns `{"status":"ok"}` with a 200, for Unkey's health check
-- Listens on `0.0.0.0` and the port in `PORT`. Unkey sets `PORT` to 8080 by default
-- Unkey detects Python and builds the image automatically with Railpack
-- CI on every push: lint, typecheck, tests, a Railpack build, and a smoke test of `/` and `/healthz`
+A REST API for saving links. Each user has collections, bookmarks, tags, and notes. Bookmarks store a URL, title, description, notes, collection, tags, and a favorite flag. Lists use cursor pagination and can be filtered. The service is FastAPI on Uvicorn, with Pydantic v2 and async SQLAlchemy 2 against Postgres.
+
+Fork it when you want a typed Python API with real auth, migrations you run yourself, and an OpenAPI document Unkey's gateway can validate.
+
+- `GET /` returns JSON that points at `/docs`, `/redoc`, `/openapi.json`, and `/healthz`
+- `GET /healthz` returns 200 after a `SELECT 1` against Postgres
+- OpenAPI 3.1 at `/openapi.json`, Swagger UI at `/docs`, ReDoc at `/redoc`
+- JWT auth at `/v1/auth/register`, `/v1/auth/login`, and `/v1/auth/me` (`pyjwt` and `pwdlib` with Argon2)
+- CRUD for `/v1/collections`, `/v1/bookmarks`, `/v1/tags`, and notes on a bookmark
+- Cursor pagination (`cursor`, `limit`, `next_cursor`, `has_more`) plus `collection_id`, `tag`, `is_favorite`, and `q` on bookmarks
+- RFC 9457 `application/problem+json` errors, with `X-Request-Id` on every response
+- JSON logs for method, path, status, and duration
 
 ## Deploy to Unkey
 
-You need an Unkey workspace with a Compute plan.
+[Fork this repository](https://github.com/unkey-templates/fastapi/fork). In the [Unkey dashboard](https://app.unkey.com), create a project and connect the fork to an app. Leave the Dockerfile path empty. Unkey builds with [Railpack](https://railpack.com/languages/python/) because the repo has `pyproject.toml`, `uv.lock`, `.python-version`, and a root `main.py`. There is no Dockerfile. Railpack installs the locked dependencies and starts:
 
-[Fork this repository](https://github.com/unkey-templates/fastapi/fork). In the [Unkey dashboard](https://app.unkey.com), create a project and connect this repository to an app. Unkey detects Python from `pyproject.toml` and `uv.lock` and builds automatically. Set the production and preview health checks to `GET /healthz`, then deploy.
+```bash
+uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}
+```
 
-Prefer the terminal? The same thing with [Unkey CLI](https://www.unkey.com/docs/platform/cli/install) 2.1.1:
+`main.py` re-exports `app` from `app.main`. Unkey sets `PORT` to 8080, so the process listens on `0.0.0.0:8080`.
+
+### Postgres
+
+Connect PlanetScale Postgres to the app in the dashboard. Name the pooled read-write URL `DATABASE_URL` and the direct URL `DATABASE_UNPOOLED_URL`. The app talks to Postgres through `DATABASE_URL` with asyncpg and `statement_cache_size=0`, which is what PgBouncer on PlanetScale's pooled port needs. Alembic reads `DATABASE_UNPOOLED_URL` and falls back to `DATABASE_URL`.
+
+The app does not migrate on startup. Deployment credentials cannot create or change tables, and Unkey does not store a migration credential. Create a credential in PlanetScale that is allowed to change the schema, then run the migration from your machine:
+
+```bash
+export DATABASE_UNPOOLED_URL='postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=verify-full'
+uv run alembic upgrade head
+```
+
+Use the direct connection string from PlanetScale, not the deployment credential Unkey injects. After the schema exists, optional sample data is:
+
+```bash
+uv run python -m app.seed
+```
+
+Set `JWT_SECRET` on the environment as a sensitive variable. It must be at least 32 characters. The process exits on boot if `DATABASE_URL` or `JWT_SECRET` is missing.
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### Health check and OpenAPI
+
+With [Unkey CLI](https://www.unkey.com/docs/platform/cli/install) 2.1.1, point the health check at `/healthz` and the gateway's OpenAPI validation at `/openapi.json`. Do this for production and preview:
 
 ```bash
 npm install -g unkey@2.1.1
 unkey login
 
-# Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
 unkey github install
 
 unkey apps create --project <project> --name web --slug web \
   --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
 unkey environments settings update --project <project> --app web --environment production \
-  --healthcheck='{"method":"GET","path":"/healthz"}'
+  --healthcheck='{"method":"GET","path":"/healthz"}' \
+  --openapi-spec-path=/openapi.json
 unkey environments settings update --project <project> --app web --environment preview \
-  --healthcheck='{"method":"GET","path":"/healthz"}'
+  --healthcheck='{"method":"GET","path":"/healthz"}' \
+  --openapi-spec-path=/openapi.json
 
 unkey deployments create --project <project> --app web --environment production
 ```
 
-That's it. When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
+When the deployment reaches `ready`, the deployment page shows the `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment. Unkey fetches `/openapi.json` from a ready deployment and uses it for gateway validation and the spec diff.
 
 ## Run it locally
 
-Needs Python 3.14 and [uv](https://docs.astral.sh/uv/). `.python-version` pins `3.14.10`, which is the interpreter Railpack installs.
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/), and Docker. `.python-version` pins `3.14.10`.
 
 ```bash
+docker compose up -d
+cp .env.example .env
 uv sync
+uv run alembic upgrade head
+uv run python -m app.seed
 PORT=8080 .venv/bin/uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}"
 ```
 
-That is the start command Railpack detects. Then, in another terminal:
+That start command is the one Railpack detects. The seed user is `demo@example.com` / `BookmarkDemo123!`.
 
 ```bash
 curl -s http://127.0.0.1:8080/healthz
 ```
 
 ```text
-{"status":"ok"}
+{"status":"ok","database":"ok"}
 ```
 
 ```bash
-curl -s http://127.0.0.1:8080/
+curl -s http://127.0.0.1:8080/v1/auth/login \
+  -H 'content-type: application/json' \
+  -d '{"email":"demo@example.com","password":"BookmarkDemo123!"}'
 ```
 
-```text
-{"message":"FastAPI on Unkey","region":"local","deployment_id":null,"time":"2026-12-17T03:55:13.120707Z"}
-```
+Interactive docs: [http://127.0.0.1:8080/docs](http://127.0.0.1:8080/docs).
 
-Run the same checks CI runs:
+The same checks CI runs:
 
 ```bash
-uv run ruff check .          # lint
-uv run ruff format --check . # formatting
-uv run mypy                  # strict type check
-uv run pytest                # tests with FastAPI's TestClient
-./scripts/smoke.sh           # PORT=8080, then GET / and GET /healthz
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run alembic upgrade head
+uv run pytest
+./scripts/smoke.sh
 ```
+
+`pytest` and `./scripts/smoke.sh` need Postgres. `./scripts/smoke.sh` starts `uvicorn main:app` on port 8080 and requires `/`, `/healthz`, `/docs`, and `/openapi.json` to return 200. When `railpack` is on `PATH`, it also checks that `railpack info` reports the same start command.
 
 ## Environment variables
 
 | Variable | What it does | Default |
 | --- | --- | --- |
-| `PORT` | Port the server listens on. Unkey sets it. | `8080` on Unkey. The detected start command uses `8000` when `PORT` is unset |
-| `UNKEY_REGION` | Region the instance runs in. Set by Unkey, shown on `/`. | `local` |
-| `UNKEY_DEPLOYMENT_ID` | ID of the running deployment. Set by Unkey. | unset |
+| `DATABASE_URL` | Pooled Postgres URL for the running app. `postgresql://` and `postgresql+asyncpg://` both work. | required |
+| `DATABASE_UNPOOLED_URL` | Direct Postgres URL for Alembic. Falls back to `DATABASE_URL`. | unset |
+| `JWT_SECRET` | HMAC secret for access tokens. At least 32 characters. | required |
+| `JWT_ACCESS_TOKEN_MINUTES` | Access token lifetime in minutes. | `60` |
+| `PORT` | Port shown on `/`. Unkey sets the port the process binds. | `8080` |
+| `LOG_LEVEL` | `debug`, `info`, `warning`, `error`, or `critical`. | `info` |
+| `UNKEY_REGION` | Region shown on `/`. Set by Unkey. | `local` |
+| `UNKEY_DEPLOYMENT_ID` | Deployment id shown on `/`. Set by Unkey. | unset |
 
-Add your own variables per environment in the dashboard under **App settings** > **Environments**, or with `unkey environments variables`. Mark secrets as sensitive so they're write-only.
+Add variables per environment in the dashboard under **App settings** > **Environments**, or with `unkey environments variables`. Mark `DATABASE_URL`, `DATABASE_UNPOOLED_URL`, and `JWT_SECRET` as sensitive.
 
 ## Project structure
 
 ```text
 .
-├── main.py          # root entry Railpack loads as main:app
+├── main.py                 # root entry Railpack loads as main:app
 ├── app/
-│   ├── config.py    # load_settings(): PORT, UNKEY_REGION, UNKEY_DEPLOYMENT_ID, validated
-│   └── main.py      # create_app(): /, /healthz, /items
-├── tests/           # pytest
-├── scripts/smoke.sh # starts the Railpack command and checks / and /healthz
-├── pyproject.toml   # pinned dependencies, ruff, mypy and pytest config
+│   ├── main.py             # FastAPI app, / and /healthz
+│   ├── config.py           # environment settings
+│   ├── database.py         # async engine, URL normalization, statement cache off
+│   ├── models.py           # users, collections, bookmarks, tags, notes
+│   ├── schemas.py          # Pydantic v2 request and response models
+│   ├── security.py         # Argon2 passwords and JWT
+│   ├── errors.py           # RFC 9457 handlers
+│   ├── pagination.py       # opaque cursors
+│   ├── seed.py             # idempotent sample data
+│   └── api/                # /v1 routers
+├── alembic/                # committed migrations
+├── tests/                  # pytest + httpx.AsyncClient against Postgres
+├── docs/screenshot.png     # Swagger UI
+├── docker-compose.yml      # local Postgres only
+├── scripts/smoke.sh
+├── pyproject.toml
 ├── uv.lock
-├── .python-version  # 3.14.10, read by Railpack
+├── .python-version         # 3.14.10
 └── .github/workflows/ci.yml
 ```
 
 ## How it works
 
-Unkey builds this repository with [Railpack](https://railpack.com/languages/python/). Railpack treats the project as Python because `pyproject.toml` exists, installs locked production dependencies with uv because `uv.lock` exists, and selects the interpreter from `.python-version`.
+Railpack treats the project as Python because `pyproject.toml` exists, installs locked dependencies with uv because `uv.lock` exists, and selects the interpreter from `.python-version`. `fastapi` and `uvicorn` are production dependencies and `main.py` is in the root, so the start command is `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`.
 
-The start command is the FastAPI rule on that page. Railpack checks the repository root for `main.py`, then `app.py`, `start.py`, `bot.py`, `hello.py`, and `server.py`. This repo has `main.py`, and `fastapi` plus `uvicorn` are production dependencies, so the start command is:
+Passwords are hashed with `pwdlib` and Argon2. Access tokens are signed with `pyjwt` (HS256). The app does not implement its own hash or signature.
 
-```bash
-uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}
-```
+List endpoints order by `created_at` and `id` descending. `cursor` is an opaque token for the last row of the page. `limit` defaults to 20 and caps at 100. `has_more` is true when another page exists, and `next_cursor` is set only then.
 
-`main.py` re-exports the `app` object from `app.main`. Unkey sets `PORT` to 8080, so the process listens on `0.0.0.0:8080`.
+Errors are `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors`. The types are documented in [docs/problems.md](docs/problems.md). Every response includes `X-Request-Id`. If the caller sends a safe `X-Request-Id`, that value is kept. Each request writes one JSON log line with `method`, `path`, `status`, and `duration_ms`.
 
 ## For coding agents
 
 Start with [unkey.com/agents](https://unkey.com/agents) for how to connect to Unkey over MCP or the CLI. Everything below runs without an Unkey credential unless it says otherwise.
 
-**Set up and check the code.** Run from the repository root. Every command must exit 0.
+**Set up and check the code.** Postgres must be reachable. Run from the repository root. Every command must exit 0.
 
 ```bash
 uv sync --frozen
-uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+uv run alembic upgrade head && uv run pytest
 ```
 
-**Check the process the way Unkey runs it.** `./scripts/smoke.sh` runs `uv sync --frozen`, starts `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}` with `PORT=8080`, and prints `OK   / 200` and `OK   /healthz 200`. When `railpack` is on PATH it also requires `railpack info` to report that same start command.
+**Check the process the way Unkey runs it.** `./scripts/smoke.sh` runs `uv sync --frozen`, starts `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}` with `PORT=8080`, and prints `OK` for `/`, `/healthz`, `/docs`, and `/openapi.json`. When `railpack` is on `PATH` it also requires `railpack info` to report that same start command.
 
 ```bash
 ./scripts/smoke.sh
@@ -137,19 +196,20 @@ unkey whoami
 unkey workspace list    # if you have more than one, pick it with: unkey workspace switch <workspace-id>
 ```
 
-Then:
+Connect PlanetScale Postgres with variable names `DATABASE_URL` and `DATABASE_UNPOOLED_URL`. Set `JWT_SECRET`. Run `uv run alembic upgrade head` with the human's own PlanetScale credential in `DATABASE_UNPOOLED_URL`. Do not migrate from inside the app and do not add a startup migration. Then:
 
 ```bash
-# Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
 unkey github install
 
 unkey apps create --project <project> --name web --slug web \
   --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
 unkey environments settings update --project <project> --app web --environment production \
-  --healthcheck='{"method":"GET","path":"/healthz"}'
+  --healthcheck='{"method":"GET","path":"/healthz"}' \
+  --openapi-spec-path=/openapi.json
 unkey environments settings update --project <project> --app web --environment preview \
-  --healthcheck='{"method":"GET","path":"/healthz"}'
+  --healthcheck='{"method":"GET","path":"/healthz"}' \
+  --openapi-spec-path=/openapi.json
 
 unkey deployments create --project <project> --app web --environment production
 ```
@@ -167,13 +227,17 @@ unkey healthcheck https://<your-domain>.unkey.app/
 unkey healthcheck https://<your-domain>.unkey.app/healthz
 ```
 
-**Rules for changes.** Keep `GET /healthz` cheap and returning 200. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 JSON when Postgres accepts `SELECT 1`. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
 
 ## Learn more
 
 - [Unkey compute docs](https://www.unkey.com/docs/compute)
+- [Automatic builds](https://www.unkey.com/docs/compute/build/overview)
+- [PlanetScale on Unkey](https://www.unkey.com/docs/compute/integrations/planetscale/overview)
+- [PlanetScale migrations](https://www.unkey.com/docs/compute/integrations/planetscale/migrations)
 - [Health checks](https://www.unkey.com/docs/compute/configure/health-checks)
-- [Environment variables](https://www.unkey.com/docs/compute/configure/environment-variables)
+- [Runtime settings](https://www.unkey.com/docs/compute/configure/runtime-settings)
+- [Unkey CLI](https://www.unkey.com/docs/compute/cli/environments/update-settings)
 - [Railpack Python](https://railpack.com/languages/python/)
 - [Unkey for agents](https://unkey.com/agents)
 

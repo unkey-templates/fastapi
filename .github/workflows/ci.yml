@@ -15,6 +15,24 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: bookmarks
+          POSTGRES_PASSWORD: bookmarks
+          POSTGRES_DB: bookmarks
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bookmarks -d bookmarks"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://bookmarks:bookmarks@localhost:5432/bookmarks
+      DATABASE_UNPOOLED_URL: postgresql://bookmarks:bookmarks@localhost:5432/bookmarks
+      JWT_SECRET: test-jwt-secret-that-is-at-least-32-characters
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -24,11 +42,30 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
+      - run: uv run alembic upgrade head
       - run: uv run pytest
 
   smoke:
     runs-on: ubuntu-latest
     needs: check
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: bookmarks
+          POSTGRES_PASSWORD: bookmarks
+          POSTGRES_DB: bookmarks
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bookmarks -d bookmarks"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://bookmarks:bookmarks@localhost:5432/bookmarks
+      DATABASE_UNPOOLED_URL: postgresql://bookmarks:bookmarks@localhost:5432/bookmarks
+      JWT_SECRET: test-jwt-secret-that-is-at-least-32-characters
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
