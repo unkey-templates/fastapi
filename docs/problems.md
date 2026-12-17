@@ -36,7 +36,7 @@ The server failed. The response does not include the exception text.
 
 ## service-unavailable
 
-`GET /healthz` could not run `SELECT 1` against Postgres.
+The service could not handle the request right now. Retry later.
 
 ## error
 

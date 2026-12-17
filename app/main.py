@@ -12,7 +12,7 @@ from app.api.router import api_router
 from app.config import Settings, load_settings
 from app.constants import API_TITLE, API_VERSION
 from app.database import create_db_engine
-from app.errors import AppError, install_exception_handlers
+from app.errors import install_exception_handlers
 from app.logging import RequestLoggingMiddleware, configure_logging, sanitize_log_message
 from app.schemas import HealthResponse, RootResponse
 
@@ -84,22 +84,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/healthz", tags=["Meta"], response_model=HealthResponse)
     async def healthz(request: Request) -> HealthResponse:
-        # Confirms Postgres accepts a connection. It does not migrate or write.
+        # Stays 200 when Postgres is down: Unkey restarts instances that fail the
+        # check, and a restart does not fix the database.
         try:
             async with request.app.state.engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))
         except Exception as exc:
-            structlog.get_logger("app.health").error(
+            structlog.get_logger("app.health").warning(
                 "database_unreachable",
                 error_type=type(exc).__name__,
                 error=sanitize_log_message(str(exc)),
             )
-            raise AppError(
-                503,
-                "Service unavailable",
-                "Database is unreachable.",
-                "service-unavailable",
-            ) from exc
+            return HealthResponse(status="ok", database="unreachable")
         return HealthResponse(status="ok", database="ok")
 
     app.add_middleware(RequestLoggingMiddleware)
@@ -134,8 +130,6 @@ def _openapi_with_problems(app: FastAPI) -> Callable[[], dict[str, Any]]:
                 if str(path).startswith("/v1"):
                     for code, title in _PROBLEM_CODES.items():
                         responses[code] = _problem_response(title)
-                if path == "/healthz":
-                    responses["503"] = _problem_response("Service unavailable")
         _drop_unused_validation_schemas(schema)
         app.openapi_schema = schema
         return schema
