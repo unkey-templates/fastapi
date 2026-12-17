@@ -84,3 +84,27 @@ async def test_register_validation_is_problem_json(client: AsyncClient) -> None:
     assert response.headers["x-request-id"] == body["request_id"]
     joined = " ".join(item["pointer"] for item in body["errors"])
     assert "email" in joined or "password" in joined
+
+
+async def test_wrong_method_uses_a_documented_problem_type(client: AsyncClient) -> None:
+    response = await client.delete("/v1/auth/me")
+    assert response.status_code == 405
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["title"] == "Method not allowed"
+    assert body["type"].endswith("#method-not-allowed")
+
+
+def test_every_problem_slug_has_a_docs_anchor() -> None:
+    """`type` must resolve to a heading in docs/problems.md."""
+    from pathlib import Path
+
+    from app.errors import _TITLES
+
+    headings = {
+        line.removeprefix("## ").strip()
+        for line in Path("docs/problems.md").read_text(encoding="utf-8").splitlines()
+        if line.startswith("## ")
+    }
+    slugs = {slug for _title, slug in _TITLES.values()} | {"error"}
+    assert slugs <= headings, slugs - headings

@@ -44,7 +44,7 @@ async def create_bookmark(
     )
     row.tags = await resolve_tags(session, user, body.tags)
     session.add(row)
-    await session.flush()
+    await session.commit()
     return _read(row)
 
 
@@ -128,7 +128,7 @@ async def update_bookmark(
         row.tags = await resolve_tags(session, user, names)
     if data:
         touch(row)
-    await session.flush()
+    await session.commit()
     return _read(row)
 
 
@@ -138,4 +138,5 @@ async def delete_bookmark(
 ) -> Response:
     row = await owned_bookmark(session, user, bookmark_id)
     await session.delete(row)
+    await session.commit()
     return Response(status_code=204)

@@ -18,7 +18,7 @@ async def create_tag(body: TagCreate, user: CurrentUser, session: SessionDep) ->
     await ensure_tag_name(session, user, body.name)
     row = Tag(user_id=user.id, name=body.name)
     session.add(row)
-    await session.flush()
+    await session.commit()
     return TagRead.model_validate(row)
 
 
@@ -59,7 +59,7 @@ async def update_tag(
     await ensure_tag_name(session, user, body.name, ignore_id=row.id)
     row.name = body.name
     touch(row)
-    await session.flush()
+    await session.commit()
     return TagRead.model_validate(row)
 
 
@@ -67,4 +67,5 @@ async def update_tag(
 async def delete_tag(tag_id: UUID, user: CurrentUser, session: SessionDep) -> Response:
     row = await owned_tag(session, user, tag_id)
     await session.delete(row)
+    await session.commit()
     return Response(status_code=204)

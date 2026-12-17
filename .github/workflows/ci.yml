@@ -43,6 +43,8 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run alembic upgrade head
+      - name: Confirm the models match the committed migrations
+        run: uv run alembic check
       - run: uv run pytest
 
   smoke:

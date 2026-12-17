@@ -39,7 +39,7 @@ async def create_collection(
     await ensure_collection_name(session, user, body.name)
     row = Collection(user_id=user.id, name=body.name, description=body.description)
     session.add(row)
-    await session.flush()
+    await session.commit()
     return _read(row, 0)
 
 
@@ -97,8 +97,9 @@ async def update_collection(
         row.description = description if isinstance(description, str) else None
     if data:
         touch(row)
-    await session.flush()
-    return _read(row, await _count(session, row.id))
+    count = await _count(session, row.id)
+    await session.commit()
+    return _read(row, count)
 
 
 @router.delete("/{collection_id}", status_code=204)
@@ -109,6 +110,7 @@ async def delete_collection(
     if await _count(session, row.id):
         raise conflict("Delete the bookmarks in this collection before deleting it.")
     await session.delete(row)
+    await session.commit()
     return Response(status_code=204)
 
 

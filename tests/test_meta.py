@@ -20,6 +20,7 @@ async def test_root_points_at_docs(client: AsyncClient) -> None:
     assert body["redoc"] == "/redoc"
     assert body["openapi"] == "/openapi.json"
     assert body["health"] == "/healthz"
+    assert body["port"] == load_settings().port
     assert response.headers["x-request-id"]
 
 
@@ -79,6 +80,9 @@ async def test_docs_openapi_and_redoc(client: AsyncClient) -> None:
     assert "Problem" in document["components"]["schemas"]
     bookmark_post = document["paths"]["/v1/bookmarks"]["post"]["responses"]["422"]
     assert "application/problem+json" in bookmark_post["content"]
+    assert "422" not in document["paths"]["/"]["get"]["responses"]
+    assert "422" not in document["paths"]["/healthz"]["get"]["responses"]
+    assert "503" in document["paths"]["/healthz"]["get"]["responses"]
 
 
 def test_root_main_exports_app() -> None:
@@ -109,14 +113,25 @@ async def test_startup_does_not_migrate() -> None:
         }
     )
     application = create_app(settings)
-    async with application.router.lifespan_context(application):
-        transport = ASGITransport(app=application)
-        async with AsyncClient(transport=transport, base_url="http://test") as http:
-            health = await http.get("/healthz")
-        async with application.state.engine.connect() as connection:
-            regclass = await connection.scalar(text("SELECT to_regclass('public.users')"))
+    try:
+        async with application.router.lifespan_context(application):
+            transport = ASGITransport(app=application)
+            async with AsyncClient(transport=transport, base_url="http://test") as http:
+                health = await http.get("/healthz")
+            async with application.state.engine.connect() as connection:
+                regclass = await connection.scalar(text("SELECT to_regclass('public.users')"))
+    finally:
+        await _drop_scratch_database()
     assert health.status_code == 200
     assert regclass is None
+
+
+async def _drop_scratch_database() -> None:
+    admin = create_db_engine(load_settings().database_url)
+    autocommit = admin.execution_options(isolation_level="AUTOCOMMIT")
+    async with autocommit.connect() as connection:
+        await connection.execute(text("DROP DATABASE IF EXISTS bookmarks_nomigrate"))
+    await admin.dispose()
 
 
 async def test_request_log_is_json(client: AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:

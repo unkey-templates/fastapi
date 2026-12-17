@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import conflict, not_found, validation_problem
@@ -69,22 +70,34 @@ async def ensure_tag_name(
 
 
 async def resolve_tags(session: AsyncSession, user: User, names: list[str]) -> list[Tag]:
+    """Return the user's tags for these names, creating the ones that are new.
+
+    Reading first and inserting the misses would reject a bookmark whenever two
+    requests name the same new tag at once: one insert wins and the other hits
+    uq_tags_user_name, which the caller reports as 409. An upsert makes the
+    insert idempotent, and the read that follows sees whichever row won.
+    """
     if not names:
         return []
-    existing = (
+    now = datetime.now(UTC)
+    await session.execute(
+        pg_insert(Tag).on_conflict_do_nothing(index_elements=["user_id", "name"]),
+        [
+            {
+                "id": uuid.uuid4(),
+                "user_id": user.id,
+                "name": name,
+                "created_at": now,
+                "updated_at": now,
+            }
+            for name in names
+        ],
+    )
+    rows = (
         await session.scalars(select(Tag).where(Tag.user_id == user.id, Tag.name.in_(names)))
     ).all()
-    by_name = {tag.name: tag for tag in existing}
-    resolved: list[Tag] = []
-    for name in names:
-        tag = by_name.get(name)
-        if tag is None:
-            tag = Tag(user_id=user.id, name=name)
-            session.add(tag)
-            by_name[name] = tag
-        resolved.append(tag)
-    await session.flush()
-    return resolved
+    by_name = {tag.name: tag for tag in rows}
+    return [by_name[name] for name in names if name in by_name]
 
 
 def parse_tag_filter(value: str) -> str:

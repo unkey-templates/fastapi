@@ -18,6 +18,10 @@ The caller is authenticated and is not allowed to perform the action.
 
 The resource does not exist for the authenticated user.
 
+## method-not-allowed
+
+The path exists and does not accept this HTTP method.
+
 ## conflict
 
 The write collides with an existing record, or a collection still has bookmarks.
@@ -33,3 +37,8 @@ The server failed. The response does not include the exception text.
 ## service-unavailable
 
 `GET /healthz` could not run `SELECT 1` against Postgres.
+
+## error
+
+A status the service does not name above, such as a payload the server refused
+to read. The response still carries the same fields as every other problem.

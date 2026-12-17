@@ -113,6 +113,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 uv run alembic upgrade head
+uv run alembic check
 uv run pytest
 ./scripts/smoke.sh
 ```
@@ -127,7 +128,7 @@ uv run pytest
 | `DATABASE_UNPOOLED_URL` | Direct Postgres URL for Alembic. Falls back to `DATABASE_URL`. | unset |
 | `JWT_SECRET` | HMAC secret for access tokens. At least 32 characters. | required |
 | `JWT_ACCESS_TOKEN_MINUTES` | Access token lifetime in minutes. | `60` |
-| `PORT` | Port shown on `/`. Unkey sets the port the process binds. | `8080` |
+| `PORT` | Port the process binds, and the port reported on `/`. Unkey sets it to 8080. | `8000` |
 | `LOG_LEVEL` | `debug`, `info`, `warning`, `error`, or `critical`. | `info` |
 | `UNKEY_REGION` | Region shown on `/`. Set by Unkey. | `local` |
 | `UNKEY_DEPLOYMENT_ID` | Deployment id shown on `/`. Set by Unkey. | unset |
@@ -142,7 +143,10 @@ Add variables per environment in the dashboard under **App settings** > **Enviro
 ├── app/
 │   ├── main.py             # FastAPI app, / and /healthz
 │   ├── config.py           # environment settings
+│   ├── constants.py        # title, version, issuer, problem docs URL
 │   ├── database.py         # async engine, URL normalization, statement cache off
+│   ├── deps.py             # request session and current user
+│   ├── logging.py          # JSON logs and X-Request-Id
 │   ├── models.py           # users, collections, bookmarks, tags, notes
 │   ├── schemas.py          # Pydantic v2 request and response models
 │   ├── security.py         # Argon2 passwords and JWT
@@ -151,7 +155,7 @@ Add variables per environment in the dashboard under **App settings** > **Enviro
 │   ├── seed.py             # idempotent sample data
 │   └── api/                # /v1 routers
 ├── alembic/                # committed migrations
-├── tests/                  # pytest + httpx.AsyncClient against Postgres
+├── tests/                  # pytest + httpx2.AsyncClient against Postgres
 ├── docs/screenshot.png     # Swagger UI
 ├── docker-compose.yml      # local Postgres only
 ├── scripts/smoke.sh
@@ -167,6 +171,8 @@ Railpack treats the project as Python because `pyproject.toml` exists, installs 
 
 Passwords are hashed with `pwdlib` and Argon2. Access tokens are signed with `pyjwt` (HS256). The app does not implement its own hash or signature.
 
+Each request gets one SQLAlchemy session. Endpoints that write commit before they return, so a unique or foreign key violation becomes a `409` problem response. Committing in the dependency teardown instead would run after the response had started, and the handler could no longer replace it.
+
 List endpoints order by `created_at` and `id` descending. `cursor` is an opaque token for the last row of the page. `limit` defaults to 20 and caps at 100. `has_more` is true when another page exists, and `next_cursor` is set only then.
 
 Errors are `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors`. The types are documented in [docs/problems.md](docs/problems.md). Every response includes `X-Request-Id`. If the caller sends a safe `X-Request-Id`, that value is kept. Each request writes one JSON log line with `method`, `path`, `status`, and `duration_ms`.
@@ -180,7 +186,7 @@ Start with [unkey.com/agents](https://unkey.com/agents) for how to connect to Un
 ```bash
 uv sync --frozen
 uv run ruff check . && uv run ruff format --check . && uv run mypy
-uv run alembic upgrade head && uv run pytest
+uv run alembic upgrade head && uv run alembic check && uv run pytest
 ```
 
 **Check the process the way Unkey runs it.** `./scripts/smoke.sh` runs `uv sync --frozen`, starts `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}` with `PORT=8080`, and prints `OK` for `/`, `/healthz`, `/docs`, and `/openapi.json`. When `railpack` is on `PATH` it also requires `railpack info` to report that same start command.
@@ -227,7 +233,7 @@ unkey healthcheck https://<your-domain>.unkey.app/
 unkey healthcheck https://<your-domain>.unkey.app/healthz
 ```
 
-**Rules for changes.** Keep `GET /healthz` returning 200 JSON when Postgres accepts `SELECT 1`. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 JSON when Postgres accepts `SELECT 1`. Commit in the endpoint, not in the session dependency, so integrity errors still become `application/problem+json`. Changing a model means a new migration plus `uv run alembic check`; never edit a migration that has already been applied. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
 
 ## Learn more
 

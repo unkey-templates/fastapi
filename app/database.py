@@ -105,7 +105,3 @@ def create_db_engine(url: str, *, poolclass: type[Pool] | None = None) -> AsyncE
         kwargs["pool_size"] = 5
         kwargs["max_overflow"] = 10
     return create_async_engine(async_url, **kwargs)
-
-
-def connect_args_for(url: str) -> Mapping[str, Any]:
-    return normalize_database_url(url)[1]

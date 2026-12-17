@@ -13,6 +13,7 @@ _TITLES = {
     401: ("Unauthorized", "unauthorized"),
     403: ("Forbidden", "forbidden"),
     404: ("Not found", "not-found"),
+    405: ("Method not allowed", "method-not-allowed"),
     409: ("Conflict", "conflict"),
     422: ("Validation error", "validation-error"),
     500: ("Internal server error", "internal-error"),

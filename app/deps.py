@@ -16,11 +16,17 @@ bearer_scheme = HTTPBearer(
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """One session per request. Endpoints that write commit before they return.
+
+    The commit cannot happen here. Dependency teardown runs after the endpoint
+    has produced its response, so a unique or foreign key violation raised at
+    that point can no longer be turned into application/problem+json: Starlette
+    reports "response already started" and the client gets a broken reply.
+    """
     factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
     async with factory() as session:
         try:
             yield session
-            await session.commit()
         except Exception:
             await session.rollback()
             raise

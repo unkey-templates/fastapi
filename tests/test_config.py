@@ -38,7 +38,7 @@ def test_reads_settings() -> None:
 def test_unpooled_url_falls_back_to_database_url() -> None:
     settings = load_settings({"DATABASE_URL": _URL, "JWT_SECRET": _SECRET})
     assert settings.migration_url == _URL
-    assert settings.port == 8080
+    assert settings.port == 8000
     assert settings.region == "local"
     assert settings.deployment_id is None
 

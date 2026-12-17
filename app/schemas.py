@@ -293,6 +293,7 @@ class RootResponse(BaseModel):
     redoc: str
     openapi: str
     health: str
+    port: int
     region: str
     deployment_id: str | None
 

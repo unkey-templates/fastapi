@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_PORT = 8080
+DEFAULT_PORT = 8000
 MIN_JWT_SECRET_LENGTH = 32
 _POSTGRES_PREFIXES = (
     "postgres://",

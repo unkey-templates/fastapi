@@ -77,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             redoc="/redoc",
             openapi="/openapi.json",
             health="/healthz",
+            port=config.port,
             region=config.region,
             deployment_id=config.deployment_id,
         )
@@ -130,7 +131,6 @@ def _openapi_with_problems(app: FastAPI) -> Callable[[], dict[str, Any]]:
                 ):
                     continue
                 responses = operation.setdefault("responses", {})
-                responses["422"] = _problem_response("Validation error")
                 if str(path).startswith("/v1"):
                     for code, title in _PROBLEM_CODES.items():
                         responses[code] = _problem_response(title)

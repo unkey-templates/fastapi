@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
@@ -59,6 +60,7 @@ class Collection(TimestampMixin, Base):
 
 class Tag(TimestampMixin, Base):
     __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_tags_user_name"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -146,7 +148,6 @@ Index(
     func.lower(Collection.name),
     unique=True,
 )
-Index("uq_tags_user_name", Tag.user_id, Tag.name, unique=True)
 Index(
     "ix_bookmarks_user_created_id",
     Bookmark.user_id,

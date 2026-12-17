@@ -35,7 +35,7 @@ async def register(body: UserCreate, request: Request, session: SessionDep) -> T
         display_name=body.display_name or local,
     )
     session.add(user)
-    await session.flush()
+    await session.commit()
     settings: Settings = request.app.state.settings
     return _token_response(user, settings)
 

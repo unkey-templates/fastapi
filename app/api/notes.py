@@ -20,7 +20,7 @@ async def create_note(
     bookmark = await owned_bookmark(session, user, bookmark_id)
     row = Note(user_id=user.id, bookmark_id=bookmark.id, body=body.body)
     session.add(row)
-    await session.flush()
+    await session.commit()
     return NoteRead.model_validate(row)
 
 
@@ -59,7 +59,7 @@ async def update_note(
     row = await owned_note(session, user, note_id)
     row.body = body.body
     touch(row)
-    await session.flush()
+    await session.commit()
     return NoteRead.model_validate(row)
 
 
@@ -67,4 +67,5 @@ async def update_note(
 async def delete_note(note_id: UUID, user: CurrentUser, session: SessionDep) -> Response:
     row = await owned_note(session, user, note_id)
     await session.delete(row)
+    await session.commit()
     return Response(status_code=204)

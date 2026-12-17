@@ -9,7 +9,7 @@ Start with [unkey.com/agents](https://unkey.com/agents) for how to connect to Un
 ```bash
 uv sync --frozen
 uv run ruff check . && uv run ruff format --check . && uv run mypy
-uv run alembic upgrade head && uv run pytest
+uv run alembic upgrade head && uv run alembic check && uv run pytest
 ```
 
 **Check the process the way Unkey runs it.** `./scripts/smoke.sh` runs `uv sync --frozen`, starts `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}` with `PORT=8080`, and prints `OK` for `/`, `/healthz`, `/docs`, and `/openapi.json`. When `railpack` is on `PATH` it also requires `railpack info` to report that same start command.
@@ -56,4 +56,4 @@ unkey healthcheck https://<your-domain>.unkey.app/
 unkey healthcheck https://<your-domain>.unkey.app/healthz
 ```
 
-**Rules for changes.** Keep `GET /healthz` returning 200 JSON when Postgres accepts `SELECT 1`. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 JSON when Postgres accepts `SELECT 1`. Commit in the endpoint, not in the session dependency, so integrity errors still become `application/problem+json`. Changing a model means a new migration plus `uv run alembic check`; never edit a migration that has already been applied. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
