@@ -101,7 +101,7 @@ unkey deployments create --project=bookmarks --app=web --environment=production
 
 ## Run it locally
 
-Needs Python 3.14, [uv](https://docs.astral.sh/uv/), and Docker. `.python-version` pins `3.14.10`.
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/), and Docker. `.python-version` pins `3.14.11`.
 
 ```bash
 docker compose up -d
@@ -185,7 +185,7 @@ Add variables per environment on the app's **Environment variables** page, or wi
 ├── scripts/smoke.sh
 ├── pyproject.toml
 ├── uv.lock
-├── .python-version         # 3.14.10
+├── .python-version         # 3.14.11
 └── .github/workflows/ci.yml
 ```
 

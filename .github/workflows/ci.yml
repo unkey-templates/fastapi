@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_USER: bookmarks
           POSTGRES_PASSWORD: bookmarks
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.8"
+          version: "0.14.0"
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -52,7 +52,7 @@ jobs:
     needs: check
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_USER: bookmarks
           POSTGRES_PASSWORD: bookmarks
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.8"
+          version: "0.14.0"
       - name: Install Railpack
         run: |
           mkdir -p "$HOME/.local/bin"
