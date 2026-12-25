@@ -1,6 +1,6 @@
 # Bookmarks & Collections API
 
-![Bookmarks and Collections API in Swagger UI](docs/screenshot.png)
+![The demo page: a bookmark library beside the JSON response behind it](docs/screenshot.png)
 
 **Live demo:** [https://fastapi-web-workspace-templates.unkey.app](https://fastapi-web-workspace-templates.unkey.app) ([interactive docs](https://fastapi-web-workspace-templates.unkey.app/docs))
 
@@ -8,7 +8,8 @@ A REST API for saving links. Each user has collections, bookmarks, tags, and not
 
 Fork it when you want a typed Python API with real auth, migrations you run yourself, and an OpenAPI document Unkey's gateway can validate.
 
-- `GET /` returns JSON that points at `/docs`, `/redoc`, `/openapi.json`, and `/healthz`
+- `GET /` is a demo page: browse, search, and filter a sample library, and read the API response behind each click
+- `GET /demo/collections`, `/demo/bookmarks`, and `/demo/bookmarks/{id}` serve that library without a token, and only read
 - `GET /healthz` returns 200 and reports whether Postgres answers `SELECT 1` (`database` is `ok` or `unreachable`)
 - OpenAPI 3.1 at `/openapi.json`, Swagger UI at `/docs`, ReDoc at `/redoc`
 - JWT auth at `/v1/auth/register`, `/v1/auth/login`, and `/v1/auth/me` (`pyjwt` and `pwdlib` with Argon2)
@@ -60,13 +61,13 @@ export JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48)
 uv run alembic upgrade head
 ```
 
-Use the connection strings from your own PlanetScale credential, not the deployment credential Unkey injects. After the schema exists, optional sample data is:
+Use the connection strings from your own PlanetScale credential, not the deployment credential Unkey injects. The demo page works as soon as the app is up, using sample data built into the app. To serve it from Postgres instead, seed the database:
 
 ```bash
 uv run python -m app.seed
 ```
 
-The seed user's password is in this README, so only seed a database you don't share. Run the migrations against the preview branch too.
+The seed adds the showcase library, plus a `demo@example.com` user whose password is in this README. Anyone can sign in as that user, but their changes never appear on the demo page. Run the migrations against the preview branch too.
 
 ### Deploy from the terminal
 
@@ -112,7 +113,7 @@ uv run python -m app.seed
 uv run uvicorn main:app --host 0.0.0.0 --port 8080
 ```
 
-That is the start command Railpack detects, with `PORT` set to 8080 as on Unkey. The seed user is `demo@example.com` / `BookmarkDemo123!`.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) for the demo page. That is the start command Railpack detects, with `PORT` set to 8080 as on Unkey. The seed user is `demo@example.com` / `BookmarkDemo123!`.
 
 ```bash
 curl -s http://127.0.0.1:8080/healthz
@@ -152,10 +153,8 @@ uv run pytest
 | `DATABASE_UNPOOLED_URL` | Direct Postgres URL for Alembic. Falls back to `DATABASE_URL`. | unset |
 | `JWT_SECRET` | HMAC secret for access tokens. At least 32 characters. | required |
 | `JWT_ACCESS_TOKEN_MINUTES` | Access token lifetime in minutes. | `60` |
-| `PORT` | Port the process binds, and the port reported on `/`. Unkey sets it to 8080. | `8000` |
+| `PORT` | Port the process binds. Unkey sets it to 8080. | `8000` |
 | `LOG_LEVEL` | `debug`, `info`, `warning`, `error`, or `critical`. | `info` |
-| `UNKEY_REGION` | Region shown on `/`. Set by Unkey. | `local` |
-| `UNKEY_DEPLOYMENT_ID` | Deployment id shown on `/`. Set by Unkey. | unset |
 
 Add variables per environment on the app's **Environment variables** page, or with `unkey environments variables set`. Mark `JWT_SECRET` as sensitive. The PlanetScale connection sets `DATABASE_URL` and `DATABASE_UNPOOLED_URL` itself.
 
@@ -176,11 +175,13 @@ Add variables per environment on the app's **Environment variables** page, or wi
 │   ├── security.py         # Argon2 passwords and JWT
 │   ├── errors.py           # RFC 9457 handlers
 │   ├── pagination.py       # opaque cursors
-│   ├── seed.py             # idempotent sample data
-│   └── api/                # /v1 routers
+│   ├── sample_data.py      # the showcase library
+│   ├── seed.py             # writes the showcase library and a demo user
+│   ├── web/                # demo page: HTML, CSS, JS, and fonts
+│   └── api/                # /v1 and /demo routers
 ├── alembic/                # committed migrations
 ├── tests/                  # pytest + httpx2.AsyncClient against Postgres
-├── docs/screenshot.png     # Swagger UI
+├── docs/screenshot.png     # demo page
 ├── docker-compose.yml      # local Postgres only
 ├── scripts/smoke.sh
 ├── pyproject.toml
@@ -198,6 +199,8 @@ Passwords are hashed with `pwdlib` and Argon2. Access tokens are signed with `py
 Each request gets one SQLAlchemy session. Endpoints that write commit before they return, so a unique or foreign key violation becomes a `409` problem response. Committing in the dependency teardown instead would run after the response had started, and the handler could no longer replace it.
 
 List endpoints order by `created_at` and `id` descending. `cursor` is an opaque token for the last row of the page. `limit` defaults to 20 and caps at 100. `has_more` is true when another page exists, and `next_cursor` is set only then.
+
+The demo page reads `/demo`, which has the same response shapes, filters, and cursors as `/v1`. It serves one showcase account and never the rows of registered users. That account's address is on the reserved `.invalid` domain, which registration and login reject, so nobody can sign in and change it. If it has fewer than 8 bookmarks, or Postgres is unreachable, the built-in samples fill in, and `X-Demo-Source` says `postgres`, `postgres+sample`, or `sample`. If you add an Unkey gateway policy that requires an API key, scope it to `/v1` so the demo stays open.
 
 Errors are `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors`. The types are documented in [docs/problems.md](docs/problems.md). Every response includes `X-Request-Id`. If the caller sends a safe `X-Request-Id`, that value is kept. Each request writes one JSON log line with `method`, `path`, `status`, and `duration_ms`.
 
@@ -264,7 +267,7 @@ unkey healthcheck https://<your-domain>.unkey.app/
 unkey healthcheck https://<your-domain>.unkey.app/healthz
 ```
 
-**Rules for changes.** Keep `GET /healthz` returning 200 JSON while the process can serve, with `database` reporting `ok` or `unreachable`. Never fail it on a database outage: Unkey restarts instances that fail the check, and a restart does not fix the database. Commit in the endpoint, not in the session dependency, so integrity errors still become `application/problem+json`. Changing a model means a new migration plus `uv run alembic check`; never edit a migration that has already been applied. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 JSON while the process can serve, with `database` reporting `ok` or `unreachable`. Never fail it on a database outage: Unkey restarts instances that fail the check, and a restart does not fix the database. Keep `/demo` limited to `GET` and to the showcase account, so it never shows a registered user's rows, and keep every write under `/v1` behind authentication. Keep deployment details such as the region, deployment ID, and port out of public responses. Commit in the endpoint, not in the session dependency, so integrity errors still become `application/problem+json`. Changing a model means a new migration plus `uv run alembic check`; never edit a migration that has already been applied. Keep root `main.py` exporting the FastAPI `app` object, and keep `fastapi` and `uvicorn` in production dependencies, so Railpack keeps detecting `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`. Keep `.python-version` pinned. Do not add a Dockerfile. Do not run Alembic on startup. Keep `statement_cache_size=0` on the asyncpg connection. Run the check commands above before you open a pull request.
 
 ## Learn more
 

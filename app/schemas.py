@@ -286,18 +286,6 @@ class NoteRead(BaseModel):
     updated_at: datetime
 
 
-class RootResponse(BaseModel):
-    name: str
-    version: str
-    docs: str
-    redoc: str
-    openapi: str
-    health: str
-    port: int
-    region: str
-    deployment_id: str | None
-
-
 class HealthResponse(BaseModel):
     status: str
     database: str

@@ -11,19 +11,6 @@ from app.database import create_db_engine
 from app.main import create_app
 
 
-async def test_root_points_at_docs(client: AsyncClient) -> None:
-    response = await client.get("/")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["name"] == "Bookmarks & Collections API"
-    assert body["docs"] == "/docs"
-    assert body["redoc"] == "/redoc"
-    assert body["openapi"] == "/openapi.json"
-    assert body["health"] == "/healthz"
-    assert body["port"] == load_settings().port
-    assert response.headers["x-request-id"]
-
-
 async def test_request_id_is_propagated(client: AsyncClient) -> None:
     response = await client.get("/", headers={"X-Request-Id": "trace-123"})
     assert response.headers["x-request-id"] == "trace-123"

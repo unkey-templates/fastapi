@@ -14,7 +14,7 @@ from app.schemas import CollectionCreate, CollectionRead, CollectionUpdate, Page
 router = APIRouter(prefix="/v1/collections", tags=["Collections"])
 
 
-def _read(row: Collection, bookmark_count: int) -> CollectionRead:
+def to_collection_read(row: Collection, bookmark_count: int) -> CollectionRead:
     return CollectionRead(
         id=row.id,
         name=row.name,
@@ -40,7 +40,7 @@ async def create_collection(
     row = Collection(user_id=user.id, name=body.name, description=body.description)
     session.add(row)
     await session.commit()
-    return _read(row, 0)
+    return to_collection_read(row, 0)
 
 
 @router.get("")
@@ -66,7 +66,7 @@ async def list_collections(
     page, next_cursor, has_more = slice_page(rows, limit)
     counts = await _counts(session, [row.id for row in page])
     return Page(
-        items=[_read(row, counts.get(row.id, 0)) for row in page],
+        items=[to_collection_read(row, counts.get(row.id, 0)) for row in page],
         next_cursor=next_cursor,
         has_more=has_more,
     )
@@ -77,7 +77,7 @@ async def get_collection(
     collection_id: UUID, user: CurrentUser, session: SessionDep
 ) -> CollectionRead:
     row = await owned_collection(session, user, collection_id)
-    return _read(row, await _count(session, row.id))
+    return to_collection_read(row, await _count(session, row.id))
 
 
 @router.patch("/{collection_id}")
@@ -99,7 +99,7 @@ async def update_collection(
         touch(row)
     count = await _count(session, row.id)
     await session.commit()
-    return _read(row, count)
+    return to_collection_read(row, count)
 
 
 @router.delete("/{collection_id}", status_code=204)

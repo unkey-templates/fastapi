@@ -13,7 +13,7 @@ from app.schemas import BookmarkCreate, BookmarkRead, BookmarkUpdate, Page, chan
 router = APIRouter(prefix="/v1/bookmarks", tags=["Bookmarks"])
 
 
-def _read(row: Bookmark) -> BookmarkRead:
+def to_bookmark_read(row: Bookmark) -> BookmarkRead:
     return BookmarkRead(
         id=row.id,
         url=row.url,
@@ -45,7 +45,7 @@ async def create_bookmark(
     row.tags = await resolve_tags(session, user, body.tags)
     session.add(row)
     await session.commit()
-    return _read(row)
+    return to_bookmark_read(row)
 
 
 @router.get("")
@@ -89,14 +89,16 @@ async def list_bookmarks(
     stmt = stmt.order_by(Bookmark.created_at.desc(), Bookmark.id.desc()).limit(limit + 1)
     rows = list((await session.scalars(stmt)).all())
     page, next_cursor, has_more = slice_page(rows, limit)
-    return Page(items=[_read(row) for row in page], next_cursor=next_cursor, has_more=has_more)
+    return Page(
+        items=[to_bookmark_read(row) for row in page], next_cursor=next_cursor, has_more=has_more
+    )
 
 
 @router.get("/{bookmark_id}")
 async def get_bookmark(
     bookmark_id: uuid.UUID, user: CurrentUser, session: SessionDep
 ) -> BookmarkRead:
-    return _read(await owned_bookmark(session, user, bookmark_id))
+    return to_bookmark_read(await owned_bookmark(session, user, bookmark_id))
 
 
 @router.patch("/{bookmark_id}")
@@ -129,7 +131,7 @@ async def update_bookmark(
     if data:
         touch(row)
     await session.commit()
-    return _read(row)
+    return to_bookmark_read(row)
 
 
 @router.delete("/{bookmark_id}", status_code=204)

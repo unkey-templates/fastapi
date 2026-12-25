@@ -1,10 +1,13 @@
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -14,7 +17,18 @@ from app.constants import API_TITLE, API_VERSION
 from app.database import create_db_engine
 from app.errors import install_exception_handlers
 from app.logging import RequestLoggingMiddleware, configure_logging, sanitize_log_message
-from app.schemas import HealthResponse, RootResponse
+from app.schemas import HealthResponse
+
+_WEB = Path(__file__).parent / "web"
+_PAGE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+        "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    ),
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Content-Type-Options": "nosniff",
+}
 
 _PROBLEM_CODES = {
     "400": "Bad request",
@@ -25,11 +39,14 @@ _PROBLEM_CODES = {
     "422": "Validation error",
     "500": "Internal server error",
 }
+# The demo is public and read-only, so it never answers with these.
+_NOT_IN_DEMO = {"401", "403", "409"}
 
 _DESCRIPTION = (
     "Save links into collections, tag them, mark favorites, and keep notes. "
     "Create an account at /v1/auth/register, then send the JWT as "
-    "Authorization: Bearer. List endpoints use cursor pagination. "
+    "Authorization: Bearer. The /demo endpoints serve sample data "
+    "without a token. List endpoints use cursor pagination. "
     "Errors use RFC 9457 application/problem+json."
 )
 
@@ -55,7 +72,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
         license_info={"name": "MIT", "identifier": "MIT"},
         openapi_tags=[
-            {"name": "Meta", "description": "Service info and health."},
+            {"name": "Meta", "description": "Demo page and health."},
+            {"name": "Demo", "description": "Read-only sample data. No token needed."},
             {"name": "Auth", "description": "Register, log in, and read the current user."},
             {"name": "Collections", "description": "Group bookmarks."},
             {"name": "Bookmarks", "description": "Saved links."},
@@ -68,19 +86,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_exception_handlers(app)
     app.include_router(api_router)
 
-    @app.get("/", tags=["Meta"])
-    async def root() -> RootResponse:
-        return RootResponse(
-            name=API_TITLE,
-            version=API_VERSION,
-            docs="/docs",
-            redoc="/redoc",
-            openapi="/openapi.json",
-            health="/healthz",
-            port=config.port,
-            region=config.region,
-            deployment_id=config.deployment_id,
-        )
+    app.mount("/assets", StaticFiles(directory=_WEB), name="assets")
+
+    @app.get("/", tags=["Meta"], response_class=HTMLResponse)
+    async def root() -> FileResponse:
+        """The demo page. It reads the public /demo endpoints."""
+        return FileResponse(_WEB / "index.html", headers=_PAGE_HEADERS)
 
     @app.get("/healthz", tags=["Meta"], response_model=HealthResponse)
     async def healthz(request: Request) -> HealthResponse:
@@ -130,6 +141,10 @@ def _openapi_with_problems(app: FastAPI) -> Callable[[], dict[str, Any]]:
                 if str(path).startswith("/v1"):
                     for code, title in _PROBLEM_CODES.items():
                         responses[code] = _problem_response(title)
+                elif str(path).startswith("/demo"):
+                    for code, title in _PROBLEM_CODES.items():
+                        if code not in _NOT_IN_DEMO:
+                            responses[code] = _problem_response(title)
         _drop_unused_validation_schemas(schema)
         app.openapi_schema = schema
         return schema

@@ -18,8 +18,6 @@ _LOG_LEVELS = {"debug", "info", "warning", "error", "critical"}
 @dataclass(frozen=True, slots=True)
 class Settings:
     port: int
-    region: str
-    deployment_id: str | None
     database_url: str
     database_unpooled_url: str | None
     jwt_secret: str
@@ -56,7 +54,7 @@ def load_dotenv_file(path: Path | None = None) -> None:
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """Read runtime settings.
 
-    Unkey sets PORT, UNKEY_REGION, and UNKEY_DEPLOYMENT_ID on every instance.
+    Unkey sets PORT on every instance.
     DATABASE_URL is the pooled Postgres URL. Alembic prefers DATABASE_UNPOOLED_URL.
     """
     if env is None:
@@ -97,8 +95,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
 
     return Settings(
         port=port,
-        region=source.get("UNKEY_REGION", "local"),
-        deployment_id=source.get("UNKEY_DEPLOYMENT_ID") or None,
         database_url=database_url,
         database_unpooled_url=database_unpooled_url,
         jwt_secret=jwt_secret,

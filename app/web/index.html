@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101112">
+<title>Bookmarks &amp; Collections API</title>
+<meta name="description" content="Browse a sample library served live by the Bookmarks &amp; Collections API, and read the JSON behind every click.">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/styles.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#results">Skip to bookmarks</a>
+
+<header class="topbar">
+  <a class="brand" href="/">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path class="ribbon-back" d="M9 2h10a2 2 0 0 1 2 2v14.5l-4-2.8"/><path class="ribbon" d="M5 5h10a2 2 0 0 1 2 2v15l-7-4.6L3 22V7a2 2 0 0 1 2-2Z"/></svg>
+    <h1>Bookmarks &amp; Collections API</h1>
+  </a>
+  <nav aria-label="API reference">
+    <a href="/docs">Docs</a>
+    <a href="/redoc">ReDoc</a>
+    <a href="/openapi.json">OpenAPI</a>
+  </nav>
+</header>
+
+<div class="workspace">
+  <aside class="sidebar" aria-label="Filters">
+    <section>
+      <h2>Library</h2>
+      <ul class="nav" id="views"></ul>
+    </section>
+    <section>
+      <h2>Collections</h2>
+      <ul class="nav" id="collections"></ul>
+    </section>
+    <section class="tag-section">
+      <h2>Tags</h2>
+      <div class="tags" id="tags"></div>
+    </section>
+    <p class="source" id="source" hidden></p>
+  </aside>
+
+  <main class="library">
+    <div class="search">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 4 4"/></svg>
+      <input id="search" type="search" maxlength="200" placeholder="Search titles, URLs, and notes" aria-label="Search bookmarks" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">/</kbd>
+    </div>
+    <div class="heading">
+      <div>
+        <h2 id="view-title">All bookmarks</h2>
+        <p id="view-description">Everything in the library, newest first.</p>
+      </div>
+      <button class="quiet" id="clear" type="button" hidden>Clear filters</button>
+    </div>
+    <div id="results" tabindex="-1">
+      <ul class="bookmarks" id="bookmarks"></ul>
+      <div class="message" id="message" role="status" hidden></div>
+      <button class="more" id="more" type="button" hidden>Load more</button>
+    </div>
+  </main>
+
+  <aside class="inspector" id="inspector" aria-label="API response">
+    <div class="request">
+      <div class="request-line"><span class="method" id="method">GET</span><code id="path">/demo/bookmarks</code></div>
+      <div class="request-meta">
+        <span class="status" id="status">Loading</span>
+        <span id="timing"></span>
+        <span id="size"></span>
+        <button class="quiet" id="copy" type="button">Copy as cURL</button>
+      </div>
+    </div>
+    <pre id="json" tabindex="0" aria-label="Response body"></pre>
+    <div class="write">
+      <p><strong>Writes need a token.</strong> Send one without it to see the error.</p>
+      <button id="try-write" type="button">POST a bookmark</button>
+    </div>
+  </aside>
+</div>
+<noscript><p class="noscript">This page needs JavaScript. The same data is at <a href="/demo/bookmarks">/demo/bookmarks</a>.</p></noscript>
+</body>
+</html>

@@ -13,8 +13,6 @@ def test_reads_settings() -> None:
     settings = load_settings(
         {
             "PORT": "3000",
-            "UNKEY_REGION": "us-east-1",
-            "UNKEY_DEPLOYMENT_ID": "d_1",
             "DATABASE_URL": _URL,
             "DATABASE_UNPOOLED_URL": "postgresql://bookmarks:bookmarks@127.0.0.1:5432/direct",
             "JWT_SECRET": _SECRET,
@@ -24,8 +22,6 @@ def test_reads_settings() -> None:
     )
     assert settings == Settings(
         port=3000,
-        region="us-east-1",
-        deployment_id="d_1",
         database_url=_URL,
         database_unpooled_url="postgresql://bookmarks:bookmarks@127.0.0.1:5432/direct",
         jwt_secret=_SECRET,
@@ -39,8 +35,6 @@ def test_unpooled_url_falls_back_to_database_url() -> None:
     settings = load_settings({"DATABASE_URL": _URL, "JWT_SECRET": _SECRET})
     assert settings.migration_url == _URL
     assert settings.port == 8000
-    assert settings.region == "local"
-    assert settings.deployment_id is None
 
 
 @pytest.mark.parametrize(
